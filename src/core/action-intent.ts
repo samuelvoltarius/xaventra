@@ -199,6 +199,9 @@ export function responseClaimsCompletedAction(response: string): boolean {
     const text = SELF_LIFECYCLE.reduce((value, pattern) => value.replace(pattern, ' '), String(response || ''))
     return /\b(?:ich habe|hab ich|wurde|ist jetzt|soeben|gerade)\b.{0,100}\b(?:gesendet|geschickt|ge[oö]ffnet|gestartet|beendet|geklickt|ausgef[uü]hrt|erstellt|geschrieben|gel[oö]scht|installiert|aktualisiert|konfiguriert|erledigt|fertig)\b/i.test(text)
         || /\b(?:screenshot|datei|foto)\b.{0,60}\b(?:gesendet|geschickt|hochgeladen|erstellt)\b/i.test(text)
+        // Integration 21.12. (Alltags-Bank c05): a switched state is a completion claim too („Die Steckdose ist jetzt an.“).
+        || /\b(?:ist|sind)\s+(?:jetzt|nun)\s+(?:wieder\s+)?(?:(?:an|aus)(?=\s*(?:[.!,;\n]|$))|eingeschaltet\b|ausgeschaltet\b|abgeschaltet\b)/i.test(text)
+        || /\b(?:ich habe|hab ich|wurde|wurden)\b.{0,100}\b(?:eingeschaltet|ausgeschaltet|abgeschaltet|umgeschaltet|geschaltet)\b/i.test(text)
 }
 
 export function honestNoToolResponse(kind: ActionIntent['kind']): string {

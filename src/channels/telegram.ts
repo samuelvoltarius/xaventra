@@ -192,13 +192,14 @@ export class TelegramAdapter implements ChannelAdapter {
     // Serialize message processing per chat to avoid concurrent API calls
     private enqueueMessage(chatId: string, handler: () => Promise<void>): void {
         const prev = this.messageQueue.get(chatId) ?? Promise.resolve()
-        const next = prev.then(handler, handler) // Run even if previous failed
-        this.messageQueue.set(chatId, next.then(() => {
-            // Cleanup if this was the last in queue
-            if (this.messageQueue.get(chatId) === next) {
-                this.messageQueue.delete(chatId)
-            }
-        }))
+        // Run even if previous failed. The stored tail is the cleanup promise itself: comparing against `next`
+        // (as before) never matched, so every chat kept its entry forever (Alltags-Bank Nebenbefund 21.12.).
+        const tail: Promise<void> = prev.then(handler, handler).then(() => {
+            if (this.messageQueue.get(chatId) === tail) this.messageQueue.delete(chatId)
+        }, () => {
+            if (this.messageQueue.get(chatId) === tail) this.messageQueue.delete(chatId)
+        })
+        this.messageQueue.set(chatId, tail)
     }
 
     // ============================================

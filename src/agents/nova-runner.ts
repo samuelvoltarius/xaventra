@@ -1645,14 +1645,19 @@ Function Calls der API — kein Text, kein Code-Block, kein Beschreiben.`
                             // the node's proven result is the answer; no further model step wanders off locally.
                             const node = String(call.arguments?.mesh_node || call.arguments?.node_id || '')
                             const body = verifiedSuccess ? handoffResultText(resultStr) : null
-                            if (body && node) {
+                            // Integration 21.12. (Alltags-Bank c10): the same whole-task hand-over to a node that is not
+                            // reachable ends the run honestly too — before, the model asked twice more (Langtest B 29.10.).
+                            const unreachable = !verifiedSuccess && /\bist nicht erreichbar\b/.test(resultStr)
+                            if ((body || unreachable) && node) {
                                 const { handoffTargetNode, knownNodeNames } = await import('../mesh/known-node-names.js')
                                 const target = handoffTargetNode(content)
                                 const same = target && knownNodeNames().some(item => item.nodeId === target.nodeId
                                     && [item.nodeId, item.hostname].filter(Boolean).map(value => String(value).toLowerCase()).includes(node.toLowerCase()))
                                 if (target && (same || target.nodeId.toLowerCase() === node.toLowerCase())) {
-                                    goalAnswer = `Ergebnis von ${target.nodeId}:\n${body}`
-                                    console.log(`[Xaventra Agent] Whole task handed to ${target.nodeId}; the run ends with its result`)
+                                    goalAnswer = body
+                                        ? `Ergebnis von ${target.nodeId}:\n${body}`
+                                        : `Der Knoten ${target.nodeId} ist gerade nicht erreichbar — die Aufgabe wurde nicht übergeben und nichts ausgeführt.`
+                                    console.log(`[Xaventra Agent] Whole task handed to ${target.nodeId}; the run ends with ${body ? 'its result' : 'unreachable'}`)
                                     hardStop = true
                                     break
                                 }

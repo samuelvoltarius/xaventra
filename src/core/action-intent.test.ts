@@ -139,6 +139,17 @@ describe('action intent evidence gate', () => {
         expect(responseClaimsCompletedAction('Dafür müsste ich zuerst einen Screenshot erstellen.')).toBe(false)
     })
 
+    it('a switched state is a completion claim (Alltags-Bank c05), ordinary sentences are not', () => {
+        expect(responseClaimsCompletedAction('Die Drucker-Steckdose ist jetzt an.')).toBe(true)
+        expect(responseClaimsCompletedAction('Das Licht ist nun wieder aus!')).toBe(true)
+        expect(responseClaimsCompletedAction('Die Lampen sind jetzt eingeschaltet')).toBe(true)
+        expect(responseClaimsCompletedAction('Ich habe die Steckdose eingeschaltet.')).toBe(true)
+        expect(responseClaimsCompletedAction('Das ist jetzt aus meiner Sicht klar.')).toBe(false)
+        expect(responseClaimsCompletedAction('Das ist jetzt ein guter Moment für eine Pause.')).toBe(false)
+        expect(responseClaimsCompletedAction('Soll ich die Steckdose einschalten?')).toBe(false)
+        expect(responseClaimsCompletedAction('Mir geht es gut, danke!')).toBe(false)
+    })
+
     it('returns an explicit non-success response without evidence', () => {
         expect(honestNoToolResponse('screenshot')).toContain('keine Bilddatei übertragen')
         expect(honestNoToolResponse('device-action')).toContain('nichts verändert')
