@@ -97,6 +97,8 @@
     "daemon:logs": "pm2 logs nova-daemon",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench:alltag": "vitest run src/e2e/alltag",
+    "bench:alltag:update": "node scripts/bench-alltag-update.mjs",
     "test:desktop": "node --test desktop/tests/*.test.cjs",
     "typecheck": "tsc --noEmit",
     "setup": "npm install && npm run build && npm run cli -- setup",
