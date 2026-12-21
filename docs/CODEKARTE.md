@@ -52,6 +52,13 @@ und Mesh annehmen und in die eine Pipeline geben.
 **Tests:** `src/core/daemon-message-entry.test.ts`, `daemon-channels.test.ts`,
 `src/channels/telegram-*.test.ts`, `src/server/rest-api.test.ts`,
 `src/gateway-auth-guard.test.ts`, `src/cli-r2.test.ts`, `src/daemon-r2*.test.ts`.
+Echter Telegram-Weg von Eingang bis Zustellung, bewertet am Zustand:
+`src/e2e/alltag/alltag-bank.test.ts` (Alltags-Testbank, `npm run bench:alltag`,
+Ratsche `alltag-ratsche.json`, aktualisieren mit `npm run bench:alltag:update`).
+Gefälscht sind nur Modell, Bot-API-Bibliothek (`test/helpers/telegram-bot-attrappe.ts`)
+und Welt (`test/helpers/alltag-welt.ts`: Home Assistant, Mesh-Knoten, Dateien, Uhr);
+Läufer `test/helpers/alltag-bank.ts` über `startTelegram`. Das ältere Harness
+`test/helpers/e2e-harness.ts` umgeht Eingang, Warteschlange und Zustellung.
 
 **Nicht benutzen / veraltet:**
 - `src/telegram/`, `src/discord/`, `src/slack/`, `src/whatsapp/`, `src/web/` sind
@@ -513,7 +520,7 @@ v2.72); In-Place-Git-Updates sind abgeschaltet.
 | `src/dev` | Build-/Layer-/Release-Prüfungen, Katalog-Generator, `check-codekarte.ts` |
 | `src/devops` | Dockerfile/Compose-Generator |
 | `src/doctor` | deterministische Diagnose und Reparatur (`/doctor`, `self_doctor`); Fehlerzeile → Befund: der eine Weg ist `src/core/self-doctor.ts` `recordErrorFinding` (eine Signatur = ein Befund mit Anzahl, zuletzt, geschwärzter Zeile) |
-| `src/e2e` | nur End-to-End-Tests |
+| `src/e2e` | nur End-to-End-Tests; `src/e2e/alltag` = Alltags-Testbank über den echten Telegram-Eingang mit Ratsche |
 | `src/guided` | „Geführt"-Schritte (Ampel, Tipps) |
 | `src/hooks` | `event-hooks.ts` (Werkzeuge `create_hook` …) |
 | `src/install` | Installationswarteschlange, Tickets, Never-Liste, Katalog |
