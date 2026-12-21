@@ -85,7 +85,9 @@ describe('2.89.4 Handlung am Arbeitsplatz (real entry)', () => {
         expect(result.final).not.toBe(SCREEN_ONLY_ACTION_REPLY)
     }, T)
 
-    it('screenshot-only that still only looks ends in the honest sentence, not another screen description', async () => {
+    // Paket A (21.12.2026): the honest sentence is appended to the model answer instead of replacing it; the
+    // answer never stands alone as if something had been operated.
+    it('screenshot-only that still only looks ends in the honest sentence', async () => {
         h = await createE2EHarness()
         await fakeDesktop(h)
         const result = await h.telegram('Sie hat Computer-Use … dann mach es auf und versuch es nochmal', [
@@ -95,7 +97,7 @@ describe('2.89.4 Handlung am Arbeitsplatz (real entry)', () => {
             { text: 'Ich sehe nur einen leeren Desktop.' },
         ])
         expect(result.error).toBeUndefined()
-        expect(result.final).toBe(SCREEN_ONLY_ACTION_REPLY)
-        expect(result.final).not.toMatch(/kein Browserfenster|leeren Desktop/i)
+        expect(result.final.endsWith(SCREEN_ONLY_ACTION_REPLY)).toBe(true)
+        expect(result.final.split(SCREEN_ONLY_ACTION_REPLY)).toHaveLength(2)
     }, T)
 })

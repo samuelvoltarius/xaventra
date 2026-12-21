@@ -15,7 +15,8 @@ import { ReplyDeliveryError, deliveryFailureText, protectReplyDelivery } from '.
 import { stripInternalHistoryNotes, withoutInternalNotes } from './history-note-filter.js'
 import { selectContextPolicy } from './context-policy.js'
 import { conversationScope } from './conversation-scope.js'
-import { conversationResponseGuidance, detectActionIntent, honestNoToolResponse, responseClaimsCompletedAction, toolProvidesActionEvidence } from './action-intent.js'
+import { conversationResponseGuidance, detectActionIntent, honestNoToolResponse, toolProvidesActionEvidence } from './action-intent.js'
+import { appendNote, evidenceGateReply, runOutcomeOf, type RunOutcome } from './reply-evidence-gate.js'
 import { isNovaSystemAuthored } from './system-message.js'
 import { markOwnerTurn, runAsPotentialOwnerTurn } from './owner-activity.js'
 import { compatiblePrincipalScopes, principalScope, resolvePrincipalId, type PrincipalContext } from '../users/principal-id.js'
@@ -382,6 +383,11 @@ export interface MessageContext {
      * answer (Desktop, Dashboard, REST). Never mixed into the answer itself.
      */
     onProgress?: (status: string) => void
+    /**
+     * Paket A (Kern-Analyse 21.12.2026): status of the agent run, reported once right before its answer is
+     * delivered. Channels decide success/failure presentation (Telegram card) from this, not from the reply text.
+     */
+    onRunOutcome?: (outcome: RunOutcome) => void
 }
 
 /**
@@ -2455,10 +2461,11 @@ Erkanntes Sentiment: ${sentiment.sentiment} (${(sentiment.confidence * 100).toFi
                         supervised.content = retryResult.content
                         ;(result as any).toolsExecuted = retryResult.toolsExecuted || []
                         ;(result as any).toolExecutions = (retryResult as any).toolExecutions || []
-                    } else supervised.content = ANNOUNCED_BUT_NOT_DONE_REPLY
+                    // Paket A: the answer stays, the honest sentence is appended (a pattern never replaces it).
+                    } else supervised.content = appendNote(announced, ANNOUNCED_BUT_NOT_DONE_REPLY)
                 } catch (retryErr) {
                     if (execution?.abortSignal?.aborted) throw retryErr
-                    supervised.content = ANNOUNCED_BUT_NOT_DONE_REPLY
+                    supervised.content = appendNote(announced, ANNOUNCED_BUT_NOT_DONE_REPLY)
                 }
             }
         }
@@ -2505,17 +2512,20 @@ Erkanntes Sentiment: ${sentiment.sentiment} (${(sentiment.confidence * 100).toFi
                         }
                         actionObservationClosed = true
                     } else {
-                        supervised.content = describesScreenWithoutActing(retryResult.content || supervised.content || '')
-                            || observationOnlyRun(retryNames)
+                        // Paket A: the model answer stays; the honest sentence is appended, never swapped in.
+                        const answerText = retryResult.content?.trim() ? retryResult.content : supervised.content || ''
+                        const note = describesScreenWithoutActing(answerText) || observationOnlyRun(retryNames)
                             ? SCREEN_ONLY_ACTION_REPLY
                             : honestNoToolResponse(actionOnlyIntent.kind)
+                        supervised.content = appendNote(answerText, note)
                         actionObservationClosed = true
                     }
                 } catch (retryErr) {
                     if (execution?.abortSignal?.aborted) throw retryErr
-                    supervised.content = describesScreenWithoutActing(supervised.content || '')
+                    const note = describesScreenWithoutActing(supervised.content || '')
                         ? SCREEN_ONLY_ACTION_REPLY
                         : honestNoToolResponse(actionOnlyIntent.kind)
+                    supervised.content = appendNote(supervised.content || '', note)
                     actionObservationClosed = true
                 }
             }
@@ -2627,22 +2637,18 @@ Erkanntes Sentiment: ${sentiment.sentiment} (${(sentiment.confidence * 100).toFi
         // never as a failed local screenshot.
         } else if (!isSystemMessage && preGateIntent.kind === 'screenshot' && !isNodeWorkstationRequest(content) && (!screenshotDelivered || isNodeScreenshotRequest(content))) {
             supervised.content = isNodeScreenshotRequest(content) ? await nodeScreenshotAnswer(content, [...successfulExecutions, ...failedExecutions], (result as any).modelContent ?? supervised.content) : screenshotFailureResponse(failedExecutions)
-        } else if (!isSystemMessage && actionIntent.requiresTool && fulfillmentToolCount === 0 && skillProposalCreated) {
-            if (!supervised.content || responseClaimsCompletedAction(supervised.content)) {
-                supervised.content = 'Ich habe selbst einen konkreten Skill-Vorschlag erstellt. Er wartet gemäß PATCH_GATE auf deine Freigabe; die angeforderte Aktion ist noch nicht ausgeführt.'
-            }
-        } else if (!isSystemMessage && actionIntent.requiresTool && fulfillmentToolCount === 0 && failedExecutions.length > 0) {
-            const failure = String(failedExecutions.at(-1)?.result || '').trim().slice(0, 700)
-            supervised.content = failure
-                ? `Die Aktion wurde versucht, ist aber fehlgeschlagen:\n${failure}`
-                : honestNoToolResponse(actionIntent.kind)
-        } else if (!isSystemMessage && actionIntent.requiresTool && fulfillmentToolCount === 0 && !(result as any).error) {
-            supervised.content = honestNoToolResponse(actionIntent.kind)
-        } else if (!isSystemMessage && fulfillmentToolCount === 0 && responseClaimsCompletedAction(supervised.content || '')
-            // 2.90.2 (VM 130, 18:57, mesh_screenshot captured:true): without an action intent a successful observation
-            // (capture, screenshot) is evidence for a claim about it; an action intent still needs a fulfilling tool.
-            && !(actionIntent.kind === 'none' && successfulExecutions.some((execution: any) => toolProvidesActionEvidence(execution.toolName)))) {
-            supervised.content = honestNoToolResponse(actionIntent.kind)
+        } else if (!isSystemMessage) {
+            // Paket A (Kern-Analyse 21.12.2026): patterns only append a note; a non-empty model answer is never
+            // replaced ("wie geht's dir?" became "Das habe ich gerade nicht hinbekommen").
+            supervised.content = evidenceGateReply({
+                content: supervised.content || '',
+                intent: actionIntent,
+                fulfilled: fulfillmentToolCount > 0,
+                skillProposalCreated: Boolean(skillProposalCreated),
+                successful: successfulExecutions,
+                failed: failedExecutions,
+                error: Boolean((result as any).error),
+            })
         }
 
         // 2.90.3 (Abnahme 2.90.2, Langtest C): never "keine Änderung" when this run proved a change - one rule for
@@ -2812,6 +2818,19 @@ Erkanntes Sentiment: ${sentiment.sentiment} (${(sentiment.confidence * 100).toFi
                 const parts = [digest, screenshotDelivered ? 'Screenshot wurde als Bild gesendet' : ''].filter(Boolean)
                 if (parts.length) turnSync.toolNote = parts.join('; ')
             } catch (error) { stageFailure('Gesprächsverlauf (Werkzeuge)', error) }
+            // Paket A: the channel learns the run's status from structure, before the answer arrives there.
+            try {
+                messageContext?.onRunOutcome?.(runOutcomeOf({
+                    error: Boolean((result as any).error),
+                    awaitingApproval: kernelState?.awaitingApproval === true || (result as any).validation?.awaitingApproval === true,
+                    incomplete: Boolean((result as any).incompleteSynthesis),
+                    requiresTool: !isSystemMessage && Boolean(actionIntent.requiresTool),
+                    fulfilled: fulfillmentToolCount > 0,
+                    successful: successfulExecutions,
+                    failed: failedExecutions,
+                    validationSuccess: (result as any).validation?.success,
+                }))
+            } catch (error) { stageFailure('Lauf-Status', error) }
             await answer(finalContent)
 
             // Conversation continuity may retain only outcomes that crossed

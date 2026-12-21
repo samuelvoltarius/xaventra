@@ -95,13 +95,15 @@ describe('2.89.3 über den echten Eingang', () => {
         expect(result.final).not.toMatch(/Ich rufe kurz/)
     }, T)
 
-    it('folge-tokio: bleibt es bei der Ankündigung, kommt ein ehrlicher Satz statt des leeren Versprechens', async () => {
+    // Paket A (21.12.2026): a pattern only appends — the announcement stays, the honest sentence follows it.
+    it('folge-tokio: bleibt es bei der Ankündigung, folgt ihr der ehrliche Satz', async () => {
         h = await createE2EHarness()
         const result = await h.telegram('und in Tokio?', [
             { text: 'Ich rufe kurz die aktuelle Zeit ab …' },
             { text: 'Einen Moment, ich schaue nach.' },
         ])
-        expect(result.final).toBe(ANNOUNCED_BUT_NOT_DONE_REPLY)
+        expect(result.final.startsWith('Ich rufe kurz die aktuelle Zeit ab')).toBe(true)
+        expect(result.final.endsWith(ANNOUNCED_BUT_NOT_DONE_REPLY)).toBe(true)
     }, T)
 
     it('Plauderfrage: keine Gedächtnis-/Introspektions-Werkzeuge im ersten Angebot', async () => {

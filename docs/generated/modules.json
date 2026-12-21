@@ -1179,6 +1179,7 @@
     {
       "module": "src/channels/telegram-presentation.ts",
       "imports": [
+        "../core/reply-evidence-gate.js",
         "../core/tool-evidence-response.js",
         "../core/tool-progress-label.js",
         "../core/types.js",
@@ -1977,6 +1978,12 @@
       ]
     },
     {
+      "module": "src/core/handoff-outcome.ts",
+      "imports": [
+        "../mesh/peer-refusal.js"
+      ]
+    },
+    {
       "module": "src/core/hardware-role.ts",
       "imports": [
         "../doctor/nvidia-smi.js",
@@ -2090,6 +2097,7 @@
         "./owner-activity.js",
         "./progress-notice.js",
         "./reply-delivery-error.js",
+        "./reply-evidence-gate.js",
         "./request-capabilities.js",
         "./request-tracer.js",
         "./runtime-profile.js",
@@ -2472,6 +2480,14 @@
       ]
     },
     {
+      "module": "src/core/reply-evidence-gate.ts",
+      "imports": [
+        "./action-intent.js",
+        "./tool-failure-escalation.js",
+        "./unverified-claims.js"
+      ]
+    },
+    {
       "module": "src/core/request-capabilities.ts",
       "imports": []
     },
@@ -2529,7 +2545,8 @@
       "module": "src/core/result-validator.ts",
       "imports": [
         "../tools/tool-result-quality.js",
-        "./action-intent.js"
+        "./action-intent.js",
+        "./handoff-outcome.js"
       ]
     },
     {

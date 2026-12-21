@@ -69,6 +69,7 @@ describe('INT-3c Telegram inbound passes the real chat id', () => {
         const { handler, deliver } = await startHarness()
         await deliver({ id: 'tg-update:1', from: '9', to: '-100777', content: 'in der Gruppe' })
         expect(handler).toHaveBeenCalledTimes(1)
-        expect(handler.mock.calls[0][6]).toEqual({ chatId: '-100777' })
+        // Paket A: the context also carries the run-status sink for the status card.
+        expect(handler.mock.calls[0][6]).toEqual({ chatId: '-100777', onRunOutcome: expect.any(Function) })
     })
 })

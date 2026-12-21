@@ -1,5 +1,6 @@
 import type { ActionIntent } from './action-intent.js'
 import { isSuccessfulToolResult } from '../tools/tool-result-quality.js'
+import { HANDOFF_TOOLS, handoffSucceeded } from './handoff-outcome.js'
 
 export interface ValidationResult {
     success: boolean
@@ -18,6 +19,10 @@ function collectEvidence(result: unknown): string[] {
 /** Validates task evidence, not merely whether a tool returned without throwing. */
 export function validateToolOutcome(toolName: string, result: unknown, intent?: ActionIntent): ValidationResult {
     if (!isSuccessfulToolResult(result)) return { success: false, evidence: [], reason: 'tool reported failure' }
+    // Paket A: a hand-over without a delivered result (timeout, unreachable, no result yet) is a failure, not evidence.
+    if (HANDOFF_TOOLS.has(toolName) && !handoffSucceeded(toolName, result)) {
+        return { success: false, evidence: [], reason: 'hand-over delivered no result' }
+    }
     const evidence = collectEvidence(result)
 
     if (toolName === 'generate_image') {
