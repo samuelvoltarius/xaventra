@@ -4,10 +4,10 @@ Generated from authoritative source. Do not edit by hand.
 
 | Catalog | Entries | SHA-256 |
 |---|---:|---|
-| tools.json | 239 | `2224bfaaa71310b615dc4b42e6d6f7b8348d6d19439014ea4513d18439cd5543` |
+| tools.json | 239 | `e0126b944c9922bf2b974ff8bcd2921db5b3b89d60533293ebdbdbba46436ab7` |
 | config.json | 0 | `f9fd035c5b0cc6f7a1fbca85337babd19c1caa5e923c68fa06995aa5b279c8cb` |
 | persistence.json | 408 | `c7c2d62aa451457a1e4ed2b4cc56ec63a4abbcc57f4c355e90bf53ee208428cd` |
-| modules.json | 984 | `4dafb48e86809464fe44c657a369175fc521b8c7771bba7555de87f8a629c004` |
+| modules.json | 985 | `af47dad962531c508882db85c0781cbcdbc41aea5c717db7ba496119d51be558` |
 | profiles.json | 5 | `4e5aa338bdcb4e6d67c22281c894cfc54a6c68a5535d62a8e097a8cea18d982c` |
 | install-catalog.json | 14 | `9248a1a6085920111a44f42672e5d94ab9690b2fa0ab88f74d0d4053512df059` |
 | software-candidates.json | 18 | `abe3e02f517a52d374a2378b58c3861c80942cd27abe716655121f5dd91fc0d3` |

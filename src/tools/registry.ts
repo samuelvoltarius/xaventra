@@ -505,6 +505,7 @@ export function registerBuiltinTools(registry: ToolRegistry): void {
             { name: 'path', type: 'string', description: 'Absoluter Pfad zur Datei', required: true },
             { name: 'caption', type: 'string', description: 'Optionale Bildunterschrift/Beschreibung', required: false },
             { name: 'as_document', type: 'boolean', description: 'Erzwinge Versand als Dokument (auch für Bilder)', required: false },
+            { name: 'confirm', type: 'string', description: 'Einmal-Freigabecode des Owners (nur für Dateien außerhalb des Arbeitsbereichs). Niemals selbst bilden.', required: false },
         ],
         handler: async (params) => {
             const { executeSendFile } = await import('./send-file-tool.js')

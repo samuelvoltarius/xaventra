@@ -897,12 +897,17 @@
     {
       "name": "delete_file",
       "category": "file",
-      "description": "Löscht eine Datei oder Ordner",
+      "description": "Löscht eine Datei im Arbeitsbereich. Ordner (rekursiv) nur mit Einmal-Freigabecode des Owners (confirm). Außerhalb des Arbeitsbereichs, geschützte Pfade, Zugangsdaten und Backups werden nie gelöscht.",
       "parameters": [
         {
           "name": "path",
           "type": "string",
           "required": true
+        },
+        {
+          "name": "confirm",
+          "type": "string",
+          "required": false
         }
       ]
     },
@@ -1932,6 +1937,11 @@
           "name": "port",
           "type": "number",
           "required": false
+        },
+        {
+          "name": "confirm",
+          "type": "string",
+          "required": false
         }
       ]
     },
@@ -2731,6 +2741,11 @@
           "name": "force",
           "type": "boolean",
           "required": false
+        },
+        {
+          "name": "confirm",
+          "type": "string",
+          "required": false
         }
       ]
     },
@@ -2987,6 +3002,11 @@
         },
         {
           "name": "cwd",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "confirm",
           "type": "string",
           "required": false
         }
@@ -3275,6 +3295,11 @@
           "name": "as_document",
           "type": "boolean",
           "required": false
+        },
+        {
+          "name": "confirm",
+          "type": "string",
+          "required": false
         }
       ]
     },
@@ -3474,7 +3499,7 @@
     {
       "name": "ssh_command",
       "category": "system",
-      "description": "Führt einen Befehl auf einem Remote-Gerät via SSH aus (Pi, NAS, Server etc.). WICHTIG: Nutze dieses Tool für ALLE Befehle, die auf einem anderen Gerät laufen sollen — NICHT run_command! user, port, password als SEPARATE Parameter; gespeicherte Hosts/Passwörter werden automatisch verwendet. Fehlende SSH-Werkzeuge/Keys richtet es nach Owner-Freigabe (confirm) selbst ein.",
+      "description": "Führt einen Befehl auf einem Remote-Gerät via SSH aus (Pi, NAS, Server etc.). WICHTIG: Nutze dieses Tool für ALLE Befehle, die auf einem anderen Gerät laufen sollen — NICHT run_command! user, port, password als SEPARATE Parameter; gespeicherte Hosts/Passwörter werden automatisch verwendet. Reine Lesebefehle laufen frei; alles andere braucht den Einmal-Code des Owners (confirm). Fehlende SSH-Werkzeuge/Keys richtet es nach Owner-Freigabe (confirm) selbst ein.",
       "parameters": [
         {
           "name": "host",

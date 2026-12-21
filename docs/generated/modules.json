@@ -7763,6 +7763,12 @@
       ]
     },
     {
+      "module": "src/tools/effect-gate.ts",
+      "imports": [
+        "./owner-approval.js"
+      ]
+    },
+    {
       "module": "src/tools/environment-inventory-tool.ts",
       "imports": [
         "../core/data-root.js",

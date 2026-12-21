@@ -705,7 +705,7 @@ function startedButFailed(err: any, cmdName: string, where: string): { output: s
 // Tool definition for registry
 export const sshTool = {
     name: 'ssh_command',
-    description: 'Führt einen Befehl auf einem Remote-Gerät via SSH aus (Pi, NAS, Server etc.). WICHTIG: Nutze dieses Tool für ALLE Befehle, die auf einem anderen Gerät laufen sollen — NICHT run_command! user, port, password als SEPARATE Parameter; gespeicherte Hosts/Passwörter werden automatisch verwendet. Fehlende SSH-Werkzeuge/Keys richtet es nach Owner-Freigabe (confirm) selbst ein.',
+    description: 'Führt einen Befehl auf einem Remote-Gerät via SSH aus (Pi, NAS, Server etc.). WICHTIG: Nutze dieses Tool für ALLE Befehle, die auf einem anderen Gerät laufen sollen — NICHT run_command! user, port, password als SEPARATE Parameter; gespeicherte Hosts/Passwörter werden automatisch verwendet. Reine Lesebefehle laufen frei; alles andere braucht den Einmal-Code des Owners (confirm). Fehlende SSH-Werkzeuge/Keys richtet es nach Owner-Freigabe (confirm) selbst ein.',
     category: 'system' as const,
     parameters: [
         { name: 'host', type: 'string' as const, description: 'SSH Host/IP z.B. 192.0.2.30', required: true },
@@ -713,9 +713,14 @@ export const sshTool = {
         { name: 'user', type: 'string' as const, description: 'SSH User z.B. abc', required: false },
         { name: 'port', type: 'number' as const, description: 'SSH Port z.B. 2223 (default: 22)', required: false },
         { name: 'password', type: 'string' as const, description: 'SSH Passwort', required: false },
-        { name: 'confirm', type: 'string' as const, description: 'Einmal-Freigabecode des Owners nur für die Selbstheilung (Tool-Installation/Key). Niemals selbst bilden.', required: false },
+        { name: 'confirm', type: 'string' as const, description: 'Einmal-Freigabecode des Owners: für Befehle, die nicht nur lesen (Ziel „<host>: <befehl>“), oder für die Selbstheilung (Tool-Installation/Key). Niemals selbst bilden.', required: false },
     ],
     handler: async (params: Record<string, unknown>) => {
+        // 2.92.x Paket B: same rules as run_command — read-only allowlist free,
+        // everything else the owner's code for exactly `<host>: <command>`, Nie-Liste never.
+        const { effectGateForHandler } = await import('./effect-gate.js')
+        const gated = await effectGateForHandler('ssh_command', params)
+        if (gated) return gated
         return executeSSH({
             host: params.host as string,
             command: params.command as string,

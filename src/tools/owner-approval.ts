@@ -58,7 +58,9 @@ function clean(value: unknown): string {
 
 const NEVER_REMEMBER_TOOLS: ReadonlyArray<readonly [RegExp, string]> = Object.freeze([
     [/^hass_service$/, 'beliebiger Home-Assistant-Dienst (Daten gehören nicht zum Ziel)'],
-    [/^(execute_python|ssh_command|nova_restart)$|shell|exec|python|script|restart|reboot|shutdown/, 'Code, Shell oder Neustart'],
+    [/^(execute_python|ssh_command|run_command|nova_restart)$|shell|exec|python|script|restart|reboot|shutdown/, 'Code, Shell oder Neustart'],
+    [/^process_kill$/, 'Prozesse beenden'],
+    [/^mesh_deploy$/, 'Installation auf einem Host'],
     [/print|druck/, 'Drucken'],
     [/delete|remove|loesch|lösch|entfern|purge|wipe|destroy|rollback|uninstall/, 'Löschen'],
     [/pay|zahl|kauf|buy|purchase|order|bestell|ueberweis|überweis|geld|money|wallet|trade/, 'Geld'],
@@ -143,15 +145,18 @@ export async function forgetToolApproval(id: string, by: string): Promise<string
 
 /** `/freigaben` text: every remembered approval with its id, uses and last use. */
 export async function formatRememberedApprovals(): Promise<string> {
-    const { rememberedApprovals } = await import('../core/action-policy.js')
+    const { rememberedApprovals, rememberedValidUntil, REMEMBER_TTL_DAYS } = await import('../core/action-policy.js')
     const items = rememberedApprovals()
     if (!items.length) return 'Keine gemerkten Freigaben. Bei /freigabe <werkzeug> <detail> gibt es den Knopf „📌 merken“.'
-    const lines = [`Gemerkte Freigaben (${items.length}) — gelten ohne Einmal-Code, nur für dich:`]
+    const lines = [`Gemerkte Freigaben (${items.length}) — gelten ohne Einmal-Code, nur für dich, je ${REMEMBER_TTL_DAYS} Tage:`]
+    const now = Date.now()
     for (const item of items) {
         const never = await rememberRefusal(item.tool, item.detail)
-        lines.push(`- [${item.id}] ${item.target} · seit ${item.grantedAt.slice(0, 10)} · ${item.uses}× genutzt${item.lastUsedAt ? ` (zuletzt ${item.lastUsedAt.slice(0, 16).replace('T', ' ')} UTC)` : ''}${never ? ` · gesperrt: ${never}` : ''}`)
+        const until = rememberedValidUntil(item)
+        const validity = until > now ? `gilt bis ${new Date(until).toISOString().slice(0, 10)}` : 'abgelaufen (wieder mit Code; neu merken verlängert)'
+        lines.push(`- [${item.id}] ${item.target} · seit ${item.grantedAt.slice(0, 10)} · ${validity} · ${item.uses}× genutzt${item.lastUsedAt ? ` (zuletzt ${item.lastUsedAt.slice(0, 16).replace('T', ' ')} UTC)` : ''}${never ? ` · gesperrt: ${never}` : ''}`)
     }
-    lines.push('Widerrufen: /freigaben widerruf <id>')
+    lines.push('Widerrufen: /freigaben widerruf <id> · Verlängern: /freigabe merken <werkzeug> <detail>')
     return lines.join('\n')
 }
 

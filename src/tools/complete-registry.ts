@@ -80,7 +80,7 @@ function comparablePath(path: string): string {
 }
 
 /** Real path for existing targets (symlink escape), resolved path otherwise. */
-function canonicalPath(path: string): string {
+export function canonicalPath(path: string): string {
     try { return realpathSync.native(path) } catch { /* not existing yet */ }
     const { dirname, basename, join: joinPath } = pathModule
     const parent = dirname(path)
@@ -102,6 +102,49 @@ const SECRET_BASENAMES: RegExp[] = [
     /^\.git-credentials$/i, /^\.netrc$/i, /^\.npmrc$/i, /^\.pgpass$/i,
 ]
 const SECRET_DIRECTORY_SEGMENTS = ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker']
+
+// Protected workspace paths (Prompt Injection → RCE Prevention): never written
+// (write_file) and never deleted (delete_file) by a tool.
+const PROTECTED_WORKSPACE_PATTERNS: readonly RegExp[] = Object.freeze([
+    /^src\/daemon\.ts$/,
+    /^src\/core\//,
+    /^src\/auth\//,
+    /^src\/layers\/L0/,
+    /^src\/layers\/L1/,
+    /^src\/agents\/nova-runner\.ts$/,
+    /^src\/tools\/complete-registry\.ts$/,
+    /^src\/tools\/tool-router\.ts$/,
+    /^src\/tools\/tool-policy\.ts$/,
+    /^\.env/,
+    /^nova\.config\.json$/,
+    /^xaventra\.config\.json$/,
+    /^\.nova-data\/multi-user\//,
+    // R2 T24: files here are auto-registered as executable tools on startup
+    /^\.nova-tools\//,
+    /^dist\//,
+    /^package\.json$/,
+    /^tsconfig\.json$/,
+    /^scripts\/deploy/,
+].map(pattern => new RegExp(pattern.source, 'i')))  // case-insensitive: on Windows "XAVENTRA.CONFIG.JSON" is the same file
+
+/** A workspace-relative path (forward slashes) that no file tool may write or delete. */
+export function isProtectedWorkspacePath(rel: string): boolean {
+    const value = String(rel ?? '').replace(/\\/g, '/').replace(/^\.\//, '')
+    return PROTECTED_WORKSPACE_PATTERNS.some(pattern => pattern.test(value))
+}
+
+/**
+ * 2.92.x Paket B: one answer to "where does this model-supplied path point?"
+ * — resolved against the file-tool workspace root, `inside` also checked on
+ * the real path (symlink escape). Used by delete_file and tools/effect-gate.ts.
+ */
+export function resolveWorkspaceTarget(raw: unknown): { root: string; path: string; rel: string; inside: boolean } {
+    const root = getFileToolWorkspaceRoot()
+    const path = pathModule.resolve(root, String(raw ?? ''))
+    const rel = pathModule.relative(root, path).replace(/\\/g, '/')
+    const inside = isPathWithin(root, path) && isPathWithin(canonicalPath(root), canonicalPath(path))
+    return { root, path, rel, inside }
+}
 
 /** True when the path names a secret file or lies in a secret directory. */
 export function isSecretFilePath(path: string, root: string = getFileToolWorkspaceRoot()): boolean {
@@ -247,6 +290,9 @@ export const fileTools: NovaTool[] = [
             { name: 'content', type: 'string', description: 'Inhalt', required: true },
         ],
         handler: async (params) => {
+            const { effectGateForHandler } = await import('./effect-gate.js')
+            const gated = await effectGateForHandler('write_file', params)
+            if (gated) return gated
             const { writeFileSync, mkdirSync, existsSync } = await import('node:fs')
             const { dirname, resolve, relative } = await import('node:path')
             const root = getFileToolWorkspaceRoot()
@@ -264,31 +310,7 @@ export const fileTools: NovaTool[] = [
             }
 
             // === SECURITY: Protected Paths (Prompt Injection → RCE Prevention) ===
-            const PROTECTED_PATTERNS = [
-                /^src\/daemon\.ts$/,
-                /^src\/core\//,
-                /^src\/auth\//,
-                /^src\/layers\/L0/,
-                /^src\/layers\/L1/,
-                /^src\/agents\/nova-runner\.ts$/,
-                /^src\/tools\/complete-registry\.ts$/,
-                /^src\/tools\/tool-router\.ts$/,
-                /^src\/tools\/tool-policy\.ts$/,
-                /^\.env/,
-                /^nova\.config\.json$/,
-                /^xaventra\.config\.json$/,
-                /^\.nova-data\/multi-user\//,
-                // R2 T24: files here are auto-registered as executable tools on startup
-                /^\.nova-tools\//,
-                /^dist\//,
-                /^package\.json$/,
-                /^tsconfig\.json$/,
-                /^scripts\/deploy/,
-            ]
-
-            // Case-insensitive: on Windows "XAVENTRA.CONFIG.JSON" is the same file.
-            const isProtected = PROTECTED_PATTERNS.some(p => new RegExp(p.source, 'i').test(rel))
-                || isSecretFilePath(path, root)
+            const isProtected = isProtectedWorkspacePath(rel) || isSecretFilePath(path, root)
             if (isProtected) {
                 console.log(`[SECURITY] 🚨 BLOCKED write to protected path: ${rel}`)
                 return {
@@ -392,15 +414,31 @@ export const fileTools: NovaTool[] = [
     },
     {
         name: 'delete_file',
-        description: 'Löscht eine Datei oder Ordner',
+        description: 'Löscht eine Datei im Arbeitsbereich. Ordner (rekursiv) nur mit Einmal-Freigabecode des Owners (confirm). Außerhalb des Arbeitsbereichs, geschützte Pfade, Zugangsdaten und Backups werden nie gelöscht.',
         category: 'file',
         parameters: [
-            { name: 'path', type: 'string', description: 'Pfad zur Datei/Ordner', required: true },
+            { name: 'path', type: 'string', description: 'Pfad zur Datei/Ordner (relativ zum Arbeitsbereich)', required: true },
+            { name: 'confirm', type: 'string', description: 'Einmal-Freigabecode des Owners (nur für Ordner). Niemals selbst bilden.', required: false },
         ],
         handler: async (params) => {
-            const { rmSync } = await import('node:fs')
-            rmSync(params.path as string, { recursive: true, force: true })
-            return { success: true }
+            // 2.92.x Paket B: the boundary lives in the handler (every path that
+            // reaches it); the owner code for folders is checked once, centrally,
+            // in tools/effect-gate.ts (governed executor) before this runs.
+            const { rmSync, lstatSync } = await import('node:fs')
+            const { deleteFileNeverReason, effectGateForHandler } = await import('./effect-gate.js')
+            const gated = await effectGateForHandler('delete_file', params)
+            if (gated) return gated
+            const never = await deleteFileNeverReason(params.path)
+            if (never) return { success: false, error: `⛔ delete_file: ${never} — nicht gelöscht.`, neverList: true }
+            const target = resolveWorkspaceTarget(params.path)
+            let isDirectory = false
+            try { isDirectory = lstatSync(target.path).isDirectory() } catch { return { success: false, error: `Nicht gefunden: ${target.rel}` } }
+            // Became a folder after the gate decided "single file" (or no code was passed): never recursive without the code.
+            if (isDirectory && !(typeof params.confirm === 'string' && params.confirm.trim())) {
+                return `❌ delete_file: „${target.rel}“ ist ein Ordner — rekursives Löschen braucht die Freigabe des Owners („/freigabe delete_file ${target.rel}“). Nicht gelöscht.`
+            }
+            rmSync(target.path, isDirectory ? { recursive: true, force: true } : { force: true })
+            return { success: true, path: target.rel, deleted: isDirectory ? 'directory' : 'file' }
         },
     },
 ]
@@ -420,6 +458,7 @@ export const systemTools: NovaTool[] = [
         parameters: [
             { name: 'command', type: 'string', description: 'Befehl', required: true },
             { name: 'cwd', type: 'string', description: 'Arbeitsverzeichnis (optional — wird automatisch vom letzten Befehl übernommen)', required: false },
+            { name: 'confirm', type: 'string', description: 'Einmal-Freigabecode des Owners für genau diesen Befehl (nötig für alles außer reinen Lesebefehlen). Niemals selbst bilden.', required: false },
         ],
         handler: async (params) => {
             const { execSync } = await import('node:child_process')
@@ -444,6 +483,13 @@ export const systemTools: NovaTool[] = [
                 console.log(`[L8 PrismaGuards] Blocked: ${safety.reason}`)
                 return `🛑 **Vom Datenbank-Schutz blockiert**\n\n${safety.reason}\n${safety.suggestion ? `\n💡 ${safety.suggestion}` : ''}\n\n_run_command führt diesen Befehl nicht aus; eine Freigabe über dieses Werkzeug gibt es nicht. Wenn er wirklich nötig ist, muss der Owner ihn selbst ausführen._`
             }
+
+            // 2.92.x Paket B: read-only allowlist free, everything else owner code, Nie-Liste never
+            // (checked centrally in the governed executor; here for every other path, after the
+            // database guard, which stays the one hard answer for DB commands).
+            const { effectGateForHandler } = await import('./effect-gate.js')
+            const gated = await effectGateForHandler('run_command', params)
+            if (gated) return gated
 
             // ============================================
             // SECURITY: Dangerous Command Detection
@@ -1471,8 +1517,12 @@ export const systemHelperTools: NovaTool[] = [
         parameters: [
             { name: 'target', type: 'string', description: 'PID oder Prozessname', required: true },
             { name: 'force', type: 'boolean', description: 'Force-Kill', required: false },
+            { name: 'confirm', type: 'string', description: 'Einmal-Freigabecode des Owners für genau diesen Prozess. Niemals selbst bilden.', required: false },
         ],
         handler: async (params) => {
+            const { effectGateForHandler } = await import('./effect-gate.js')
+            const gated = await effectGateForHandler('process_kill', params)
+            if (gated) return gated
             const { execSync } = await import('node:child_process')
             const isWin = process.platform === 'win32'
             const target = params.target as string
@@ -2793,8 +2843,12 @@ const meshTools: NovaTool[] = [
             { name: 'host', type: 'string', description: 'SSH-Host (IP oder Hostname)', required: true },
             { name: 'user', type: 'string', description: 'SSH-User (default: root)', required: false },
             { name: 'port', type: 'number', description: 'SSH-Port (default: 22)', required: false },
+            { name: 'confirm', type: 'string', description: 'Einmal-Freigabecode des Owners für genau dieses Ziel (user@host:port). Niemals selbst bilden.', required: false },
         ],
         handler: async (params) => {
+            const { effectGateForHandler } = await import('./effect-gate.js')
+            const gated = await effectGateForHandler('mesh_deploy', params)
+            if (gated) return gated
             const host = String(params.host)
             const user = String(params.user || 'root')
             const port = Number(params.port || 22)
@@ -2867,6 +2921,7 @@ const sendFileTool: NovaTool = {
         { name: 'path', type: 'string', description: 'Absoluter Pfad zur lokalen Datei', required: true },
         { name: 'caption', type: 'string', description: 'Optionale Beschriftung/Caption', required: false },
         { name: 'as_document', type: 'boolean', description: 'Als Dokument senden (nicht als Foto komprimieren)', required: false },
+        { name: 'confirm', type: 'string', description: 'Einmal-Freigabecode des Owners (nur für Dateien außerhalb des Arbeitsbereichs). Niemals selbst bilden.', required: false },
     ],
     handler: async (params) => {
         const { executeSendFile } = await import('./send-file-tool.js')

@@ -34,6 +34,8 @@ export interface ExecutionPolicyContext {
     workspaceId?: string
     /** 2.90.x: notes of remembered approvals used during this tool call (owner-approval.ts); the executor adds them to the result. */
     approvalNotes?: string[]
+    /** 2.92.x Paket B: set by the governed executor after tools/effect-gate.ts passed THIS tool call (server-side only). */
+    effectGate?: { tool: string; passed: boolean }
 }
 
 export interface LifecyclePayload {
