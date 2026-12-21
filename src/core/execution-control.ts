@@ -21,9 +21,37 @@ export type CompensationPlan =
 
 export type CompensationHandler = (() => Promise<unknown>) & { plan?: CompensationPlan }
 
+/**
+ * Canonical JSON: object keys sorted on EVERY level, arrays in order, `toJSON`
+ * honoured (Date …). 2.92.x Paket B (Analyse D1): the former array replacer of
+ * `JSON.stringify` filtered nested properties to the top-level key names, so
+ * `{data:{brightness:10}}` and `{data:{brightness:250}}` had the same key and
+ * the second hass_service call was silently "replayed".
+ */
+export function canonicalJson(value: unknown): string {
+    const seen = new WeakSet<object>()
+    const sort = (item: unknown): unknown => {
+        if (item && typeof (item as { toJSON?: unknown }).toJSON === 'function') item = (item as { toJSON: () => unknown }).toJSON()
+        if (Array.isArray(item)) return item.map(entry => entry === undefined || typeof entry === 'function' ? null : sort(entry))
+        if (item && typeof item === 'object') {
+            if (seen.has(item as object)) throw new TypeError('canonicalJson: circular structure')
+            seen.add(item as object)
+            const out: Record<string, unknown> = {}
+            for (const key of Object.keys(item as object).sort()) {
+                const entry = (item as Record<string, unknown>)[key]
+                if (entry === undefined || typeof entry === 'function' || typeof entry === 'symbol') continue
+                out[key] = sort(entry)
+            }
+            seen.delete(item as object)
+            return out
+        }
+        return typeof item === 'bigint' ? item.toString() : item
+    }
+    return JSON.stringify(sort(value)) ?? 'undefined'
+}
+
 export function makeIdempotencyKey(runId: string, operation: string, input: unknown): string {
-    const stable = JSON.stringify(input, Object.keys((input && typeof input === 'object' ? input : {}) as object).sort())
-    return createHash('sha256').update(`${runId}\0${operation}\0${stable}`).digest('hex')
+    return createHash('sha256').update(`${runId}\0${operation}\0${canonicalJson(input)}`).digest('hex')
 }
 
 /** Idempotency scope of a request. A `[NOVA_MISSION_KEY:x]` marker is adopted

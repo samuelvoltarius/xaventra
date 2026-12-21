@@ -29,6 +29,10 @@ export async function executeSendFile(params: Record<string, unknown>): Promise<
     const authenticatedChatId = authenticatedTelegramRecipient()
 
     if (!filePath) return '❌ Kein Dateipfad angegeben.'
+    // 2.92.x Paket B: secrets never; workspace files free; other files need the owner's code.
+    const { effectGateForHandler } = await import('./effect-gate.js')
+    const gated = await effectGateForHandler('send_file', params)
+    if (gated) return typeof gated === 'string' ? gated : String((gated as { error?: unknown }).error ?? '❌ send_file: nicht gesendet.')
     if (!existsSync(filePath)) return `❌ Datei nicht gefunden: ${filePath}`
 
     try {
@@ -138,6 +142,7 @@ export const sendFileTool = {
         { name: 'path', type: 'string' as const, description: 'Absoluter Pfad zur Datei', required: true },
         { name: 'caption', type: 'string' as const, description: 'Optionaler Dateiname/Beschriftung', required: false },
         { name: 'as_document', type: 'boolean' as const, description: 'Immer als Dokument senden (nicht als Foto)', required: false },
+        { name: 'confirm', type: 'string' as const, description: 'Einmal-Freigabecode des Owners (nur für Dateien außerhalb des Arbeitsbereichs). Niemals selbst bilden.', required: false },
     ],
     execute: executeSendFile,
 }

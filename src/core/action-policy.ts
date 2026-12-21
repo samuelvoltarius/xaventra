@@ -470,7 +470,9 @@ export interface StandingGrant { kind: string; subject: string; grantedAt: strin
  * nie gemerkt werden darf, entscheidet `tools/owner-approval.ts`
  * (`rememberRefusal`) beim Merken UND bei jeder Nutzung.
  */
-export interface RememberedApproval { id: string; target: string; tool: string; detail: string; grantedAt: string; by: string; uses: number; lastUsedAt?: string }
+export interface RememberedApproval { id: string; target: string; tool: string; detail: string; grantedAt: string; by: string; uses: number; lastUsedAt?: string
+    /** 2.92.x Paket B: ISO end of validity (default 30 days after merken). Without it (older entries): grantedAt + 30 days. */
+    gueltigBis?: string }
 interface TrustFile { version: 1; kinds: Record<string, TrustStats>; erlaubt?: Record<string, StandingGrant>; gemerkt?: Record<string, RememberedApproval> }
 export interface TrustOptions { dataDir?: string; now?: () => number }
 
@@ -667,22 +669,44 @@ export function standingGrants(opts: TrustOptions = {}): StandingGrant[] {
 const REMEMBER_ID = /^f-[a-f0-9]{8}$/
 const REMEMBER_TARGET = /^tool:[a-z][a-z0-9_-]{1,79}:[^\u0000-\u001f\u007f]{1,80}$/
 const MAX_REMEMBERED = 200
+/** 2.92.x Paket B (Analyse P7): a remembered approval is valid for 30 days, then the one-time code applies again (re-merken renews). */
+export const REMEMBER_TTL_DAYS = 30
+const REMEMBER_TTL_MS = REMEMBER_TTL_DAYS * 24 * 60 * 60_000
+
+/** End of validity of a remembered approval (ms); an unreadable date counts as expired. */
+export function rememberedValidUntil(item: Pick<RememberedApproval, 'grantedAt' | 'gueltigBis'>): number {
+    const explicit = item.gueltigBis ? Date.parse(item.gueltigBis) : NaN
+    if (Number.isFinite(explicit)) return explicit
+    const granted = Date.parse(String(item.grantedAt ?? ''))
+    return Number.isFinite(granted) ? granted + REMEMBER_TTL_MS : 0
+}
+
+export function isRememberedExpired(item: Pick<RememberedApproval, 'grantedAt' | 'gueltigBis'>, now: number = Date.now()): boolean {
+    return rememberedValidUntil(item) <= now
+}
 
 /** Owner: diese Werkzeug-Freigabe merken. Die festen Grenzen prüft der Aufrufer (owner-approval.ts). */
 export function rememberApproval(input: { target: string; tool: string; detail: string; by: string }, opts: TrustOptions = {}): { ok: boolean; message: string; item?: RememberedApproval } {
     const target = String(input?.target ?? '')
     if (!REMEMBER_TARGET.test(target) || target !== `tool:${input.tool}:${input.detail}`) return { ok: false, message: 'Ungültiges Freigabe-Ziel.' }
     const data = loadTrust(opts)
+    const now = (opts.now || Date.now)()
+    const gueltigBis = new Date(now + REMEMBER_TTL_MS).toISOString()
     const list = data.gemerkt || {}
     const existing = Object.values(list).find(item => item.target === target)
-    if (existing) return { ok: true, message: `Schon gemerkt: ${target} [${existing.id}]`, item: existing }
+    if (existing) {
+        // Re-merken renews the 30 days (also for an expired entry); id and counters stay.
+        existing.gueltigBis = gueltigBis
+        saveTrust(data, opts)
+        return { ok: true, message: `Schon gemerkt: ${target} [${existing.id}] — verlängert bis ${gueltigBis.slice(0, 10)}`, item: existing }
+    }
     if (Object.keys(list).length >= MAX_REMEMBERED) return { ok: false, message: `Zu viele gemerkte Freigaben (${MAX_REMEMBERED}) — erst welche widerrufen.` }
     let id = ''
     do { id = `f-${randomBytes(4).toString('hex')}` } while (list[id])
-    const item: RememberedApproval = { id, target, tool: input.tool, detail: input.detail, grantedAt: new Date((opts.now || Date.now)()).toISOString(), by: String(input.by || 'owner').slice(0, 120), uses: 0 }
+    const item: RememberedApproval = { id, target, tool: input.tool, detail: input.detail, grantedAt: new Date(now).toISOString(), gueltigBis, by: String(input.by || 'owner').slice(0, 120), uses: 0 }
     data.gemerkt = { ...list, [id]: item }
     saveTrust(data, opts)
-    return { ok: true, message: `Gemerkt: ${target} [${id}]`, item }
+    return { ok: true, message: `Gemerkt: ${target} [${id}] — gilt bis ${gueltigBis.slice(0, 10)}`, item }
 }
 
 /** Owner: gemerkte Freigabe widerrufen (danach gilt wieder der Einmal-Code). */
@@ -701,8 +725,10 @@ export function rememberedApprovals(opts: TrustOptions = {}): RememberedApproval
         .sort((a, b) => a.grantedAt.localeCompare(b.grantedAt))
 }
 
+/** The valid (not expired) remembered approval for exactly this target; an expired entry is inert. */
 export function findRememberedApproval(target: string, opts: TrustOptions = {}): RememberedApproval | null {
-    return rememberedApprovals(opts).find(item => item.target === target) ?? null
+    const now = (opts.now || Date.now)()
+    return rememberedApprovals(opts).find(item => item.target === target && !isRememberedExpired(item, now)) ?? null
 }
 
 /** Zählt eine Nutzung (Audit liegt beim Aufrufer). */

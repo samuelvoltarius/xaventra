@@ -107,6 +107,20 @@ const DANGEROUS_PATTERNS: ApprovalRule[] = [
 // Core Logic
 // ============================================
 
+/**
+ * 2.92.x Paket B: the built-in `deny` rules as a hard gate (no logging, no
+ * custom rules). Custom rules (`add_exec_rule`, model-reachable) can only make
+ * `evaluateCommand` stricter for the info tool; they never lift a built-in
+ * deny here. Used by `tools/effect-gate.ts` before run_command/ssh_command.
+ */
+export function builtinCommandDenial(command: string): string | null {
+    const text = String(command ?? '')
+    for (const rule of DANGEROUS_PATTERNS) {
+        if (rule.action === 'deny' && new RegExp(rule.pattern, 'i').test(text)) return rule.reason
+    }
+    return null
+}
+
 export function evaluateCommand(request: ApprovalRequest): ApprovalResult {
     const fullCommand = [request.command, ...(request.args || [])].join(' ')
 

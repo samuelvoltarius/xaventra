@@ -145,6 +145,17 @@ Eigener Verlauf je Faden (conversationId) erst ab 2.91.1.
 und auf anderem Knoten): `src/agents/subagent-orchestrator.ts:382`
 `spawnSubagent` (Werkzeug `spawn_subagent`, mit `mesh_node` auf anderen Knoten).
 
+**Ausführungsgrenze:** `src/agents/governed-tool-executor.ts`
+`createGovernedToolExecutor` (Autorisierung → Kernel → Zaun →
+Wirkungs-Schranke `tools/effect-gate.ts` → `IdempotencyStore.executeOnce`).
+Idempotenz-Schlüssel: `src/core/execution-control.ts` `makeIdempotencyKey`
+über `canonicalJson` (ganzes Argument-Objekt, Schlüssel auf jeder Ebene
+sortiert; 2.92.x, vorher fielen verschachtelte Felder weg). Lesen nach
+Schreiben: `readEpochTag` / `bumpReadEpochs` — ein Lese-Aufruf (HA, Dateien,
+Drucker, Prozesse, Docker) trägt die Schreib-Epoche seines Bereichs im
+Schlüssel; nach einer Schreibaktion des Bereichs (oder einem freien
+Befehl) kommt das Rücklesen nicht mehr aus dem Cache.
+
 **Aufrufer von `runNovaAgent`:** Pipeline, Subagent-Orchestrator,
 `src/agents/nova-native-backend.ts`, `src/acp/acp-server.ts`,
 `src/doctor/research-worker.ts`, `src/benchmark/agent-acceptance-worker.ts`.
@@ -389,11 +400,36 @@ Alt-Erinnerungen `reminders.json` + Croner-Prüfer (nur Rückfall, siehe D10).
   jeder Nutzung), Ablage im EINEN Erlaubnis-Speicher `action-policy.ts`
   `rememberApproval` (`trust.json`, Abschnitt `gemerkt`), Hinweis in der Antwort
   `governed-tool-executor.ts` `appendApprovalNotes`, Telegram-Knopf `fm:`
-  (`telegram.ts` `handleRememberPress`).
+  (`telegram.ts` `handleRememberPress`). Seit 2.92.x gilt eine gemerkte
+  Freigabe 30 Tage (`REMEMBER_TTL_DAYS`, `gueltigBis`, ältere Einträge:
+  `grantedAt` + 30 Tage); abgelaufen = inert, `/freigabe merken …` verlängert.
+- **Wirkungs-Schranke (2.92.x Paket B):** `src/tools/effect-gate.ts`
+  `effectGateRefusal` — die eine Entscheidung frei / Einmal-Code / nie für
+  `delete_file`, `write_file`, `run_command`, `ssh_command`, `process_kill`,
+  `send_file`, `mesh_deploy`. Läuft zentral im Chat-Weg in
+  `src/agents/governed-tool-executor.ts` vor dem Handler (markiert den Aufruf
+  im Ausführungskontext `effectGate`); jeder dieser Handler ruft zusätzlich
+  `effectGateForHandler` (gleiche Regeln für Wege ohne den Executor: Mesh-Gast,
+  alte Registry/CLI; ein Code wird nie doppelt verbraucht). Frei: Lesebefehle
+  der festen Liste `isReadOnlyCommand` (ein Programm, ohne Verkettung/Umleitung),
+  einzelne Dateien im Arbeitsbereich, Versand aus dem Arbeitsbereich oder dem
+  System-Temp-Ordner (Screenshots). Code:
+  Ordner löschen, jeder andere Befehl (Detail = Befehl bzw. `<host>: <befehl>`),
+  Prozesse beenden, Deploy (`user@host:port`), Versand von außerhalb. Nie
+  (kein Code hebt das auf): `commandNeverReason` (eingebaute `deny`-Regeln aus
+  `exec-approvals.ts` `builtinCommandDenial`, Secrets, NIE_EFFEKTE wie
+  Firewall/SSH/Tailscale/sudoers/Formatieren/DB-Migration, Backups löschen),
+  `deleteFileNeverReason` (außerhalb des Arbeitsbereichs, geschützte Pfade
+  `complete-registry.ts` `isProtectedWorkspacePath`, Zugangsdaten, `isNieZiel`).
+  Pfade: `complete-registry.ts` `resolveWorkspaceTarget`. Wächter:
+  `src/tools/effect-gate.test.ts` (auch: jedes Code-Werkzeug hat `confirm`).
 - Selbständerung: `src/synthesis/patch-gate.ts` `approvePatchProposal`
   (`NOVA_PATCH_GATE_TOKEN`); `self-evolution.ts` legt nur Vorschläge an.
-- Code: `src/security/code-guardian.ts` `fullSecurityCheck`; Befehle
-  `src/security/exec-approvals.ts` `evaluateCommand`.
+- Code: `src/security/code-guardian.ts` `fullSecurityCheck`; Befehle:
+  Schranke = `src/tools/effect-gate.ts` (s. o.). `src/security/exec-approvals.ts`
+  `evaluateCommand` ist nur die Auskunft des Werkzeugs `check_command`
+  (eigene Regeln aus `add_exec_rule` machen sie strenger, heben aber nie eine
+  eingebaute `deny`-Regel der Schranke auf).
 - Tresor: `src/secrets/` (`credential-broker.ts`, `tresor-cards.ts`). Versiegelung: eine Stelle
   `src/secrets/local-sealed-store.ts` mit **einem** Schlüssel außerhalb des Datenbaums
   (`vaultKeySource`: systemd LoadCredential → `NOVA_CREDENTIAL_KEY_FILE` → Docker-Secret);
@@ -401,6 +437,9 @@ Alt-Erinnerungen `reminders.json` + Croner-Prüfer (nur Rückfall, siehe D10).
 
 **Tests:** `src/security/*.test.ts`, `src/core/approval-cards*.test.ts`,
 `src/tools/owner-approval.test.ts`, `src/e2e/freigaben-merken.test.ts`,
+`src/tools/effect-gate.test.ts`, `src/tools/effect-gate-handlers.test.ts`,
+`src/agents/governed-tool-executor-schranke.test.ts`,
+`src/core/idempotenz-und-gemerkt-ablauf.test.ts`,
 `src/agents/tool-authorization.test.ts`,
 `src/core/action-policy.test.ts`, `src/core/message-pipeline-security.test.ts`,
 `npm run check:assurance`.
