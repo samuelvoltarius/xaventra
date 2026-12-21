@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answerApprovalCard, listApprovalCards, registerCardExecutor, unregisterCardExecutor } from '../core/approval-cards.js'
 import { paginate, DETAILS_TRENNER } from '../core/owner-text.js'
 import { environmentOverviewResponse } from '../core/tool-evidence-response.js'
@@ -42,8 +42,9 @@ const connectDeps = (): DeviceConnectDeps => ({
     approve: async () => ({ ok: true, message: 'freigegeben' }), pairNow: async () => ({ status: 'ok', lampen: 12 }),
 })
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'p16-words-')); t = Date.parse('2026-10-06T10:00:00Z'); seed() })
-afterEach(() => { unregisterCardExecutor(DEVICE_CONNECT_KIND); rmSync(dir, { recursive: true, force: true }) })
+// Die Wanduhr steht auf t: offerDeviceConnections und die Kartenablaufzeit lesen Date.now(), sonst altert der Test mit dem Kalender.
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'p16-words-')); t = Date.parse('2026-10-06T10:00:00Z'); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(t); seed() })
+afterEach(() => { vi.useRealTimers(); unregisterCardExecutor(DEVICE_CONNECT_KIND); rmSync(dir, { recursive: true, force: true }) })
 
 describe('Nutzen statt Technik', () => {
     it('meldet Ergebnisse als Nutzen-Satz', () => {
