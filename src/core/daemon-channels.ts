@@ -313,7 +313,7 @@ async function startTelegramOnce(
                 }
                 const delivery = await presentation.deliver(reply)
                 logRuntimeEvent({ event: 'telegram.reply.sent', channel: 'Telegram', userId: String(msg.from), messageId: msgId, success: true, detail: delivery })
-            }, msg.image, undefined, { chatId: String(chatId) })
+            }, msg.image, undefined, { chatId: String(chatId), onRunOutcome: outcome => presentation.setRunOutcome(outcome) })
             await presentation.clearProgress()
             queue?.markDone(msgId)
             logRuntimeEvent({ event: 'telegram.message.completed', channel: 'Telegram', userId: String(msg.from), messageId: msgId, success: true, durationMs: Date.now() - processingStartedAt })

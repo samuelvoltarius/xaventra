@@ -3,6 +3,7 @@ import { isToolProgressLabel } from '../core/tool-progress-label.js'
 import { LiveStatusCard } from './telegram-status-card.js'
 import { L12_UNVERIFIED_NOTE } from '../core/tool-evidence-response.js'
 import { UNVERIFIED_NOTE } from '../core/unverified-claims.js'
+import type { RunOutcome } from '../core/reply-evidence-gate.js'
 
 export interface TelegramPresentationAdapter {
     send(msg: OutgoingMessage): Promise<void>
@@ -139,6 +140,16 @@ export class TelegramPresentationSession {
     private card: LiveStatusCard | null = null
     private readonly startedAt = Date.now()
     private answerDelivered = false
+    private runOutcome: RunOutcome | null = null
+
+    /**
+     * Paket A (Kern-Analyse 21.12.2026): the run's status from the pipeline (MessageContext.onRunOutcome). With it the
+     * card follows the run, not the opening words of the reply: only `failed` closes it as ❌. The text check
+     * (isTelegramFailureReply) remains the fallback for replies without a run (slash commands, early answers).
+     */
+    setRunOutcome(outcome: RunOutcome): void {
+        this.runOutcome = outcome
+    }
 
     constructor(
         private readonly adapter: TelegramPresentationAdapter,
@@ -161,7 +172,7 @@ export class TelegramPresentationSession {
             }
             try {
                 await this.adapter.send({ channel: 'telegram', to: this.chatId, content: text })
-                this.answerDelivered = !isTelegramFailureReply(text)
+                this.answerDelivered = this.runOutcome ? this.runOutcome !== 'failed' : !isTelegramFailureReply(text)
                 // 2.89.4: remove the progress card after the answer — "✅ Fertig" before the
                 // answer read like an empty reply. A failure keeps one ❌ line with the reason.
                 if (this.answerDelivered) await this.dismissProgress()

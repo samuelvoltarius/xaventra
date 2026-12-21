@@ -235,6 +235,18 @@ export function escalationWithCompletedEffects(
 }
 
 type EffectTool = { name: string; parameters?: ReadonlyArray<{ name: string }> }
+
+/**
+ * Paket A (Kern-Analyse 21.12.2026, 03 · E2): tools that can change the world but take no approval code. Before,
+ * only `confirm` tools counted, so a successful run_command / ssh_command / write_file / hand-over followed by a
+ * failed step still read „keine Änderung ausgeführt“. For these tools „nothing changed“ is never provable.
+ */
+export const EFFECT_TOOLS_WITHOUT_CONFIRM: ReadonlySet<string> = new Set([
+    'run_command', 'ssh_command', 'write_file', 'delete_file', 'process_kill', 'send_file',
+    'docker_control', 'printer_cancel', 'printer_pause', 'mesh_deploy', 'mesh_update', 'mesh_desktop_input',
+    'browser_click', 'browser_type', 'set_reminder', 'start_mission',
+    'spawn_subagent', 'spawn_subagents_parallel', 'mesh_delegate',
+])
 type Execution = { toolName?: string; params?: Record<string, unknown>; success?: boolean; result?: unknown }
 
 /**
@@ -244,7 +256,8 @@ type Execution = { toolName?: string; params?: Record<string, unknown>; success?
  * normal runs passed no tool list and nothing was ever named.
  */
 export function completedEffects(executions: ReadonlyArray<Execution>, tools: ReadonlyArray<EffectTool> = []): string[] {
-    const effectTools = new Set(tools.filter(tool => tool.parameters?.some(parameter => parameter.name === 'confirm')).map(tool => tool.name))
+    const effectTools = new Set([...EFFECT_TOOLS_WITHOUT_CONFIRM,
+        ...tools.filter(tool => tool.parameters?.some(parameter => parameter.name === 'confirm')).map(tool => tool.name)])
     const target = (params: Record<string, unknown> = {}) => {
         const value = ['entity_id', 'filename', 'target', 'host', 'to', 'name'].map(key => params[key]).find(item => typeof item === 'string' && item.trim())
         return value ? ` (${String(value).slice(0, 80)})` : ''
@@ -317,7 +330,9 @@ export function withProvenResults(text: string, executions: ReadonlyArray<Execut
         const line = node ? `Ergebnis von ${node}:\n${body}` : body
         if (!results.includes(line)) results.push(line)
     }
-    const effects = completedEffects(executions, tools).filter(line => !value.includes(line))
+    // Hand-over results are named above with their body; they are not repeated as an "Erledigt" line.
+    const effects = completedEffects(executions.filter(item => item.toolName !== 'spawn_subagent' && item.toolName !== 'mesh_delegate'), tools)
+        .filter(line => !value.includes(line))
     // 2.92.2 (Abnahme 2.92.0): read values and node captures are proven results too; a limit after them is no ❌.
     const reads = readValues(executions).filter(line => !value.includes(line))
     const captures = capturedNodes(executions).filter(node => !value.includes(node)).map(node => `Aufnahme von ${node} erstellt.`)

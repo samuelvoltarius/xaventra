@@ -613,7 +613,8 @@ abgebrochen" — und überschreiben sich:
 | Unbelegte Behauptung | `src/core/unverified-claims.ts:32, 58` |
 | Pipeline | `src/core/message-pipeline.ts` ~2398–2466, 2559–2584, 2618, 2692, 2923–2932 |
 | L12 | `src/layers/L12-anti-hallucination.ts:174` `generateCorrectedResponse` (**ohne Produktionsaufrufer**, nur Test) |
-| Telegram-Erkennung | `src/channels/telegram-presentation.ts:107` `isTelegramFailureReply` |
+| Telegram-Erkennung | `src/channels/telegram-presentation.ts` `setRunOutcome` (Status), Rückfall `isTelegramFailureReply` |
+| Beleg-Prüfung / Lauf-Status | `src/core/reply-evidence-gate.ts` `evidenceGateReply`, `runOutcomeOf` |
 | Selbstziele | `src/core/autonomy-loop.ts:906` `selfGoalFailure` (eigene Fehlschlag-Regex) |
 
 Belegte Widersprüche:
@@ -635,6 +636,33 @@ Belegte Widersprüche:
   an der einen Auslieferungsstelle der Pipeline ersetzt „keine Änderung“/
   „nichts verändert“, sobald eine Änderung belegt ist. Die Statuskarte
   wiederholt eine Fehlschlag-Antwort nicht mehr (nur „❌ Abgebrochen · N s“).
+- Paket A (21.12.2026, Kern-Analyse „Ergebnis-Wahrheit“):
+  - **Beleg-Prüfung nach dem Runner** = `src/core/reply-evidence-gate.ts`
+    `evidenceGateReply` (früher if/else-Kette in der Pipeline). Regel: Muster
+    auf Nutzer- oder Antworttext (`detectActionIntent`,
+    `responseClaimsCompletedAction`, Ankündigung, Nur-Beobachtung) hängen
+    höchstens einen Hinweis an (`appendNote`); ein fester Satz
+    (`honestNoToolResponse`, `ANNOUNCED_BUT_NOT_DONE_REPLY`,
+    `SCREEN_ONLY_ACTION_REPLY`) steht nur noch für eine **leere** Antwort.
+  - **Lauf-Status** `RunOutcome` (`ok|partial|failed|unknown|asked`) =
+    `runOutcomeOf` aus Werkzeugläufen/Kernel, nie aus Text. Die Pipeline
+    meldet ihn vor der Antwort über `MessageContext.onRunOutcome`; Telegram
+    (`daemon-channels.ts` → `TelegramPresentationSession.setRunOutcome`) färbt
+    die Karte danach (nur `failed` = ❌). `isTelegramFailureReply` ist nur noch
+    Rückfall für Antworten ohne Lauf (Slash-Befehle, frühe Antworten).
+  - **Wirkungswerkzeuge ohne `confirm`**: `EFFECT_TOOLS_WITHOUT_CONFIRM` in
+    `tool-failure-escalation.ts` (run_command, ssh_command, write_file,
+    delete_file, Übergaben …) zählen in `completedEffects` mit;
+    „keine Änderung“ nach deren Erfolg wird von `guardNoChangeClaim` ersetzt.
+    Doppelung bis Paket B: eine statische Wirkungsklasse je Werkzeug in der
+    Registry soll diese Liste ablösen.
+  - **Übergabe-Ergebnis** = `src/core/handoff-outcome.ts` `handoffSucceeded`
+    (in `result-validator.ts`): `spawn_subagent`/`mesh_delegate` sind nur mit
+    gelieferter Ergebnis-Form (`handoffResultText`) bzw. strukturiertem
+    `status: completed` ein Erfolg; Zeitüberschreitung, „nicht erreichbar“,
+    „kam noch kein Ergebnis“ sind Fehlschläge (zählen für
+    `repeatedFailureNote`). Offen: die Handler in `complete-registry.ts`
+    sollen strukturierte Objekte liefern statt Strings.
 - **Empfehlung:** ein Ergebnis-Typ (Status + Text) aus dem Runner
   (`outcome-ledger` als Hoheit), den die Pipeline nur noch rendert. Kanäle und
   Selbstziele lesen den **Status**, nie den Text per Regex. L12-Korrektur
